@@ -1,5 +1,10 @@
 # Revision history for servant-event-stream
 
+## 0.4.0.2 -- 2026-12-03
+
+* Allow `base` 4.22 (GHC 9.14).
+* Allow `QuickCheck` 2.16 through 2.18 in the test suite.
+
 ## 0.4.0.1 -- 2026-03-01
 
 * Fix haddock markup in module header (`t'JsonData'` rendered literally).

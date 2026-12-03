@@ -10,10 +10,10 @@ Single module: `Servant.API.EventStream` in `src/Servant/API/EventStream.hs`.
 
 ## Build Commands
 
-The project uses Nix flakes (GHC 9.12, nixos-25.11) with cabal underneath. direnv auto-activates the dev shell via `.envrc`.
+The project uses Nix flakes (GHC 9.14, nixos-26.11) with cabal underneath. direnv auto-activates the dev shell via `.envrc`.
 
 ```bash
-nix develop              # enter dev shell (cabal, HLS, hoogle)
+nix develop              # enter dev shell (cabal, hoogle)
 nix build                # full nix build
 nix flake check          # CI-equivalent check
 cabal build              # build library (inside dev shell)
@@ -26,12 +26,12 @@ cabal repl               # interactive REPL
 
 `.github/workflows/test.yml` runs two jobs:
 - **nix**: `nix build` and `nix flake check` on ubuntu-latest.
-- **cabal**: matrix build across GHC 8.6, 8.10, 9.2, 9.8, 9.12 using `haskell-actions/setup` with cabal store caching.
+- **cabal**: matrix build across GHC 8.6, 8.10, 9.2, 9.8, 9.12, 9.14 using `haskell-actions/setup` with cabal store caching. Pinned to ubuntu-24.04: ubuntu-26.04 has no gold linker, which the GHC 9.2 bindist needs (haskell-actions/setup#155).
 
 ## GHC Compatibility
 
-- **Supported**: GHC 8.6 through 9.12 (base >=4.12 && <4.22).
-- **Constrained by servant-server**: servant-server's own base bounds limit the effective range. GHC 9.14 (base 4.22) is blocked until servant bumps its upper bound.
+- **Supported**: GHC 8.6 through 9.14 (base >=4.12 && <4.23).
+- **Constrained by servant-server**: servant-server's own base bounds limit the effective range. Servant 0.20.3.0 allows base 4.22 (GHC 9.14) through Hackage revisions; a later GHC needs servant to raise its upper bound first.
 - **CPP guard**: `Data.Semigroup` is conditionally imported for base < 4.11 (`<>` not in Prelude). This guard must remain if the base lower bound is ever dropped below 4.11.
 - **`-Wno-unticked-promoted-constructors`**: suppressed for GHC < 9.4 via cabal conditional. The warning was removed in GHC 9.4; the promoted constructor `S.GET` in the `HasForeign` instance triggers it on older GHCs.
 - **`Typeable` deriving**: removed from `ServerSentEvents` since all types auto-derive `Typeable`. GHC 9.12 warns about redundant `Typeable` deriving via `-Wderiving-typeable`.
