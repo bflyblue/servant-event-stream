@@ -12,7 +12,8 @@ jobs:
     - run: nix flake check
 
   cabal:
-    # Pinned: ubuntu-26.04 has no gold linker, which the GHC 8.6 to 9.2 bindists need.
+    # Pinned: ubuntu-26.04 has no gold linker, which the GHC 9.2 bindist needs
+    # (haskell-actions/setup#155).
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
