@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        ghc: ['8.6', '8.10', '9.2', '9.8', '9.12']
+        ghc: ['8.6', '8.10', '9.2', '9.8', '9.12', '9.14']
     name: GHC ${{ matrix.ghc }}
     steps:
     - uses: actions/checkout@v4
