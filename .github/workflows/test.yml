@@ -12,8 +12,10 @@ jobs:
     - run: nix flake check
 
   cabal:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-26.04 has no gold linker, which the GHC 8.6 to 9.2 bindists need.
+    runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         ghc: ['8.6', '8.10', '9.2', '9.8', '9.12', '9.14']
     name: GHC ${{ matrix.ghc }}

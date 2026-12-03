@@ -26,7 +26,7 @@ cabal repl               # interactive REPL
 
 `.github/workflows/test.yml` runs two jobs:
 - **nix**: `nix build` and `nix flake check` on ubuntu-latest.
-- **cabal**: matrix build across GHC 8.6, 8.10, 9.2, 9.8, 9.12, 9.14 using `haskell-actions/setup` with cabal store caching.
+- **cabal**: matrix build across GHC 8.6, 8.10, 9.2, 9.8, 9.12, 9.14 using `haskell-actions/setup` with cabal store caching. Pinned to ubuntu-24.04: ubuntu-26.04 has no gold linker, which the GHC 8.6 to 9.2 bindists need.
 
 ## GHC Compatibility
 
