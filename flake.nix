@@ -2,7 +2,7 @@
   description = "servant-event-stream";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-25.11";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
   };
 
   outputs =
@@ -23,7 +23,7 @@
       hpkgsFor =
         system: pkgs:
         with pkgs.haskell.lib;
-        pkgs.haskell.packages.ghc912.override { overrides = self: super: { }; };
+        pkgs.haskell.packages.ghc9142.override { overrides = self: super: { }; };
     in
     {
       packages = forallSystems (
@@ -48,7 +48,6 @@
             packages = p: [ self.packages.${system}.servant-event-stream ];
             buildInputs = with haskellPackages; [
               cabal-install
-              haskell-language-server
             ];
             withHoogle = true;
           };
