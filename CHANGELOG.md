@@ -1,5 +1,9 @@
 # Revision history for servant-event-stream
 
+## 0.4.0.3 -- 2026-12-16
+
+* Allow `aeson` 2.3 in the library and test suite.
+
 ## 0.4.0.2 -- 2026-12-03
 
 * Allow `base` 4.22 (GHC 9.14).
