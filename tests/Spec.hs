@@ -295,6 +295,14 @@ main = hspec $ do
       decode "data: hello\r\ndata: world\r\n"
         `shouldBe` Right (dataEvent "hello\nworld")
 
+    it "decodes CR line endings" $
+      decode "event: x\rdata: hello\rdata: world\r"
+        `shouldBe` Right (serverEvent (Just "x") Nothing "hello\nworld")
+
+    it "decodes mixed line endings" $
+      decode "data: a\rdata: b\r\ndata: c\ndata: d"
+        `shouldBe` Right (dataEvent "a\nb\nc\nd")
+
     it "decodes empty data" $
       decode "data: \n"
         `shouldBe` Right (dataEvent "")

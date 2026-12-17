@@ -306,12 +306,12 @@ decodeServerEvent input =
 
   parseWord = C8S.foldl' (\n c -> n * 10 + fromIntegral (digitToInt c)) 0
 
-  splitLines bs = map stripCR (C8S.split '\n' bs)
-   where
-    stripCR s
-      | BS.null s = s
-      | C8S.last s == '\r' = BS.init s
-      | otherwise = s
+  -- a line ends in CRLF, LF or CR
+  splitLines bs = case C8S.break (\c -> c == '\n' || c == '\r') bs of
+    (line, "") -> [line]
+    (line, rest)
+      | "\r\n" `BS.isPrefixOf` rest -> line : splitLines (BS.drop 2 rest)
+      | otherwise -> line : splitLines (BS.drop 1 rest)
 
 -- ---------------------------------------------------------------------------
 -- JSON helpers
