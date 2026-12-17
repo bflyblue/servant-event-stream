@@ -8,6 +8,7 @@
   outputs =
     { self, nixpkgs, ... }:
     let
+      servantEventStream = hpkgs: hpkgs.callCabal2nix "servant-event-stream" ./. { };
       supportedSystems = [ "x86_64-linux" ];
       forallSystems =
         f:
@@ -26,6 +27,8 @@
         pkgs.haskell.packages.ghc9142.override { overrides = self: super: { }; };
     in
     {
+      # Built with the default GHC of nixpkgs, because cache.nixos.org has the
+      # dependencies only for that one. The dev shell uses a newer GHC.
       packages = forallSystems (
         {
           system,
@@ -33,7 +36,7 @@
           haskellPackages,
         }:
         {
-          servant-event-stream = haskellPackages.callCabal2nix "servant-event-stream" ./. { };
+          servant-event-stream = servantEventStream pkgs.haskellPackages;
           default = self.packages.${system}.servant-event-stream;
         }
       );
@@ -45,7 +48,7 @@
         }:
         {
           servant-event-stream = haskellPackages.shellFor {
-            packages = p: [ self.packages.${system}.servant-event-stream ];
+            packages = p: [ (servantEventStream p) ];
             buildInputs = with haskellPackages; [
               cabal-install
             ];
