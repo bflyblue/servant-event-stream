@@ -13,7 +13,7 @@ Single module: `Servant.API.EventStream` in `src/Servant/API/EventStream.hs`.
 The project uses Nix flakes (GHC 9.14, nixos-26.11) with cabal underneath. direnv auto-activates the dev shell via `.envrc`.
 
 ```bash
-nix develop              # enter dev shell (cabal, hoogle)
+nix develop              # enter dev shell (cabal, hoogle, haskell-language-server)
 nix build                # full nix build
 nix flake check          # CI-equivalent check
 cabal build              # build library (inside dev shell)
