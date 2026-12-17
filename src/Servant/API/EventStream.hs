@@ -116,7 +116,7 @@ module Servant.API.EventStream (
 where
 
 import Control.Lens ((%~), (&), (.~), (?~))
-import Control.Monad ((<=<))
+import Control.Monad (guard, (<=<))
 import qualified Data.Aeson as Aeson
 import qualified Data.Attoparsec.ByteString.Char8 as A
 import qualified Data.ByteString as BS
@@ -289,7 +289,7 @@ decodeServerEvent input =
               Nothing -> (line, "")
          in if
               -- an empty type is the default type, as if there were no field
-              | name == "event" -> (if BS.null val then Nothing else Just val, eid, dataParts, comment, retry)
+              | name == "event" -> (val <$ guard (not (BS.null val)), eid, dataParts, comment, retry)
               | name == "data" -> (typ, eid, val : dataParts, comment, retry)
               | name == "id" ->
                   if C8S.elem '\0' val
