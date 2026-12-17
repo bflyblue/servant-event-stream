@@ -209,7 +209,7 @@ main = hspec $ do
   describe "comment support" $ do
     it "encodes a comment-only event" $
       render (commentEvent "keepalive")
-        `shouldBe` ": keepalive\ndata: \n"
+        `shouldBe` ": keepalive\n"
 
     it "encodes comment with data" $
       render (ServerEvent Nothing Nothing "hello" (Just "debug") Nothing)
@@ -217,20 +217,24 @@ main = hspec $ do
 
     it "encodes empty comment" $
       render (commentEvent "")
-        `shouldBe` ": \ndata: \n"
+        `shouldBe` ": \n"
+
+    it "keeps empty data in a comment with an event type" $
+      render (ServerEvent (Just "ping") Nothing "" (Just "debug") Nothing)
+        `shouldBe` ": debug\nevent: ping\ndata: \n"
 
     it "strips CR and LF from comment" $
       render (commentEvent "line1\r\nline2")
-        `shouldBe` ": line1line2\ndata: \n"
+        `shouldBe` ": line1line2\n"
 
   describe "retry support" $ do
     it "encodes a retry-only event" $
       render (retryEvent 3000)
-        `shouldBe` "retry: 3000\ndata: \n"
+        `shouldBe` "retry: 3000\n"
 
     it "encodes retry zero" $
       render (retryEvent 0)
-        `shouldBe` "retry: 0\ndata: \n"
+        `shouldBe` "retry: 0\n"
 
     it "encodes retry with data" $
       render (ServerEvent Nothing Nothing "hello" Nothing (Just 1000))
