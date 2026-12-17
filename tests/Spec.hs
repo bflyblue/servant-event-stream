@@ -49,7 +49,7 @@ data Temperature = Temperature {celsius :: Double}
 -- Generates "canonical" ServerEvent values that survive encode/decode:
 --   - no CR or LF in single-line fields (type, id, comment)
 --   - no NULL in id (spec says to ignore id fields containing NULL)
---   - no CR in data, no trailing LF in data
+--   - no CR in data
 -- Includes non-ASCII bytes (128-255) to exercise the full byte range.
 instance Arbitrary ServerEvent where
   arbitrary =
@@ -92,21 +92,11 @@ genSafeLine = C8.pack <$> listOf genSafeByte
 genSafeId :: Gen LBS.ByteString
 genSafeId = C8.pack <$> listOf (genSafeByte `suchThat` (/= '\0'))
 
-{- | Multi-line data: no CR, no trailing LF.
+{- | Multi-line data: no CR. May end in LF.
 Lines may contain non-ASCII bytes and NULL.
 -}
 genSafeData :: Gen LBS.ByteString
-genSafeData =
-  frequency
-    [ (1, pure "")
-    ,
-      ( 5
-      , do
-          leading <- listOf genSafeLine
-          final <- genSafeLine `suchThat` (not . LBS.null)
-          pure (C8.intercalate "\n" (leading ++ [final]))
-      )
-    ]
+genSafeData = C8.intercalate "\n" <$> listOf genSafeLine
 
 render :: ServerEvent -> LBS.ByteString
 render = mimeRender (Proxy :: Proxy EventStream)
@@ -155,11 +145,11 @@ main = hspec $ do
 
     it "handles trailing newline in data" $
       render (dataEvent "hello\n")
-        `shouldBe` "data: hello\n"
+        `shouldBe` "data: hello\ndata: \n"
 
     it "handles data that is only a newline" $
       render (dataEvent "\n")
-        `shouldBe` "data: \n"
+        `shouldBe` "data: \ndata: \n"
 
     it "handles data that is only CR" $
       render (dataEvent "\r")
