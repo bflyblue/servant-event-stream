@@ -16,7 +16,7 @@ import GHC.Generics (Generic)
 import Servant.API.ContentTypes (mimeRender, mimeUnrender)
 import Servant.API.EventStream
 import Servant.API.Stream (framingUnrender)
-import Servant.Types.SourceT (SourceT (..), StepT (..), source)
+import Servant.Types.SourceT (SourceT (..), StepT (..), fromStepT, source)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
@@ -412,6 +412,14 @@ main = hspec $ do
     it "strips only one BOM at the start of the stream" $
       events [LBS.toStrict (bom <> bom) <> "event: y\ndata: a\n\n"]
         `shouldBe` ([dataEvent "a"], Nothing)
+
+    it "gives an event as soon as a CR ends it" $
+      runStream (fromStepT (Yield "data: a\r\r" (Error "waited for more input")))
+        `shouldBe` ([dataEvent "a"], Just "waited for more input")
+
+    it "accepts a CRLF split across chunks" $
+      events ["data: a\r", "\ndata: b\r", "", "\n\r", "\ndata: c\r\n\r\n"]
+        `shouldBe` ([dataEvent "a\nb", dataEvent "c"], Nothing)
 
     it "ends the stream at an event that does not decode" $
       (stream ["data: {\"celsius\":1}\n\ndata: x\n\ndata: {\"celsius\":2}\n\n"] :: ([Temperature], Maybe String))
