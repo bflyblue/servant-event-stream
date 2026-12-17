@@ -238,11 +238,9 @@ encodeServerEvent e =
   sanitize = C8.filter (\c -> c /= '\r' && c /= '\n')
   sanitizeId = C8.filter (\c -> c /= '\r' && c /= '\n' && c /= '\0')
 
-  -- Unlike 'C8.lines', this keeps the empty line after a trailing LF, which the
-  -- client needs to restore that LF.
-  safedata bs = case C8.split '\n' (C8.filter (/= '\r') bs) of
-    [] -> [""]
-    xs -> xs
+  -- The added LF makes 'C8.lines' keep the empty line after a trailing LF, which
+  -- the client needs to restore that LF.
+  safedata = C8.lines . (<> "\n") . C8.filter (/= '\r')
 
 -- ---------------------------------------------------------------------------
 -- Receiving events
