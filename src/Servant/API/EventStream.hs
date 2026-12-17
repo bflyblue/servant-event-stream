@@ -416,14 +416,18 @@ decodeBlock f onFirst ls
 
 {- | The lines of an event, up to the blank line that ends it. Gives no lines for
 an event that the end of the stream cuts off, as the spec requires.
+
+The blank line ends at its first CR or LF. Waiting to see whether an LF follows
+a CR would hold back the event until the server sends more. An LF that does
+follow is then an extra blank line, which gives no event.
 -}
 eventBlock :: A.Parser [BS.ByteString]
 eventBlock = A.choice [go, [] <$ A.takeByteString]
  where
   go = do
     line <- A.takeTill isEOL
-    _ <- skipLF =<< A.satisfy isEOL
-    if BS.null line then pure [] else (line :) <$> go
+    end <- A.satisfy isEOL
+    if BS.null line then pure [] else (line :) <$> (skipLF end *> go)
   -- the LF of a CRLF
   skipLF '\r' = A.option '\n' (A.char '\n')
   skipLF end = pure end
