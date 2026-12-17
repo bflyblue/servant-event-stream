@@ -1,16 +1,28 @@
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DerivingVia #-}
+{-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+-- The methods of RunClient differ between versions of servant-client-core.
+-- TestClient does not need them.
+{-# OPTIONS_GHC -Wno-missing-methods #-}
 
 module Main (main) where
 
+import Control.Exception (try)
+import Control.Monad (void)
 import Data.Aeson (FromJSON, ToJSON)
+import qualified Data.ByteString as BS
 import qualified Data.ByteString.Lazy as LBS
 import qualified Data.ByteString.Lazy.Char8 as C8
 import Data.Proxy (Proxy (..))
+import GHC.Exts (fromList)
 import GHC.Generics (Generic)
+import Network.HTTP.Types (http11, ok200)
+import qualified Servant.Client.Core as SC
+import Servant.API (SourceIO, getResponse)
 import Servant.API.ContentTypes (mimeRender, mimeUnrender)
 import Servant.API.EventStream
 import Test.Hspec
@@ -117,6 +129,25 @@ decode = mimeUnrender (Proxy :: Proxy EventStream)
 -- | UTF-8 Byte Order Mark (U+FEFF), encoded as 3 bytes: @EF BB BF@.
 bom :: LBS.ByteString
 bom = "\xEF\xBB\xBF"
+
+-- | A client that receives an empty stream with the given content type.
+newtype TestClient a = TestClient {runTestClient :: Maybe BS.ByteString -> IO a}
+
+instance Functor TestClient where
+  fmap f (TestClient run) = TestClient (fmap f . run)
+
+instance Applicative TestClient where
+  pure = TestClient . const . pure
+  TestClient f <*> TestClient run = TestClient (\contentType -> f contentType <*> run contentType)
+
+instance Monad TestClient where
+  TestClient run >>= f = TestClient (\contentType -> run contentType >>= \a -> runTestClient (f a) contentType)
+
+instance SC.RunClient TestClient
+
+instance SC.RunStreamingClient TestClient where
+  withStreamingRequest _ k = TestClient $ \contentType ->
+    k (SC.Response ok200 (fromList [("Content-Type", t) | Just t <- [contentType]]) http11 mempty)
 
 main :: IO ()
 main = hspec $ do
@@ -463,6 +494,28 @@ main = hspec $ do
     it "jsonEvent roundtrips with jsonData" $
       let ev = jsonEvent (Just "update") (Just "1") (Temperature 37.0)
        in jsonData ev `shouldBe` Right (Temperature 37.0)
+
+  describe "client content type check" $ do
+    let client api = SC.clientIn api (Proxy :: Proxy TestClient)
+        isRejected (Left (SC.UnsupportedContentType _ _)) = True
+        isRejected (Left (SC.InvalidContentTypeHeader _)) = True
+        isRejected _ = False
+        check :: String -> TestClient () -> Spec
+        check name request = do
+          it (name <> " accepts text/event-stream") $
+            mapM (runTestClient request . Just) ["text/event-stream", "text/event-stream; charset=utf-8", "Text/Event-Stream"]
+              `shouldReturn` [(), (), ()]
+          it (name <> " rejects other content types") $ do
+            results <- mapM (try . runTestClient request) [Just "text/html", Just "application/json", Just "", Nothing]
+            map isRejected results `shouldBe` [True, True, True, True]
+    check "ServerSentEvents" $
+      void (client (Proxy :: Proxy (ServerSentEvents (SourceIO ServerEvent))) :: TestClient (SourceIO ServerEvent))
+    check "PostServerSentEvents" $
+      void (client (Proxy :: Proxy (PostServerSentEvents (SourceIO ServerEvent))) :: TestClient (SourceIO ServerEvent))
+    check "ServerSentEvents with headers" $
+      void (getResponse <$> client (Proxy :: Proxy (ServerSentEvents (RecommendedEventSourceHeaders (SourceIO ServerEvent)))))
+    check "PostServerSentEvents with headers" $
+      void (getResponse <$> client (Proxy :: Proxy (PostServerSentEvents (RecommendedEventSourceHeaders (SourceIO ServerEvent)))))
 
   describe "roundtrip properties" $ do
     prop "encode then decode is identity for canonical ServerEvent" $ \e ->

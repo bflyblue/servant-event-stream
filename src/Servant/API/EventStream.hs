@@ -3,6 +3,7 @@
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE PolyKinds #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -115,6 +116,7 @@ module Servant.API.EventStream (
 )
 where
 
+import Control.Exception (throwIO)
 import Control.Lens ((%~), (&), (.~), (?~))
 import Control.Monad ((<=<))
 import qualified Data.Aeson as Aeson
@@ -124,6 +126,7 @@ import qualified Data.ByteString.Char8 as C8S
 import qualified Data.ByteString.Lazy as LBS
 import qualified Data.ByteString.Lazy.Char8 as C8
 import Data.Char (digitToInt, isDigit)
+import Data.Foldable (toList)
 import Data.Kind (Type)
 #if !MIN_VERSION_base(4,20,0)
 import Data.List (foldl')
@@ -133,7 +136,7 @@ import Data.Semigroup
 #endif
 import Data.Text (Text)
 import GHC.Generics (Generic)
-import Network.HTTP.Media ((//))
+import Network.HTTP.Media (matches, parseAccept, (//))
 
 import qualified Servant as S
 import qualified Servant.Client.Core as SC
@@ -462,12 +465,32 @@ instance {-# OVERLAPPING #-} (ToServerEvent chunk, S.ToSourceIO chunk a, S.GetHe
     S.hoistServerWithContext
       (S.Proxy :: S.Proxy (S.StreamPost ServerEventFraming EventStream (S.Headers h a)))
 
+{- | A client that rejects a streaming response whose content type is not
+@text\/event-stream@. Servant checks the content type of other responses, but
+not of a stream.
+-}
+newtype EventStreamClient m a = EventStreamClient {runEventStreamClient :: m a}
+  deriving (Functor, Applicative, Monad, SC.RunClient)
+
+instance (SC.RunStreamingClient m) => SC.RunStreamingClient (EventStreamClient m) where
+  withStreamingRequest req k = EventStreamClient . SC.withStreamingRequest req $ \response ->
+    -- The errors that servant gives for other responses. As in servant-client,
+    -- an error in a streaming response is thrown in IO.
+    case lookup "Content-Type" (toList (SC.responseHeaders response)) of
+      Nothing -> throwIO (SC.UnsupportedContentType ("application" // "octet-stream") ("" <$ response))
+      Just header -> case parseAccept header of
+        Nothing -> throwIO (SC.InvalidContentTypeHeader ("" <$ response))
+        Just mediaType
+          | mediaType `matches` S.contentType (S.Proxy :: S.Proxy EventStream) -> k response
+          | otherwise -> throwIO (SC.UnsupportedContentType mediaType ("" <$ response))
+
 instance {-# OVERLAPPABLE #-} (FromServerEvent chunk, SC.RunStreamingClient m, S.FromSourceIO chunk a) => SC.HasClient m (ServerSentEvents a) where
   type Client m (ServerSentEvents a) = SC.Client m (S.StreamGet ServerEventFraming EventStream a)
-  clientWithRoute pm S.Proxy =
-    SC.clientWithRoute
-      pm
-      (S.Proxy :: S.Proxy (S.StreamGet ServerEventFraming EventStream a))
+  clientWithRoute _ S.Proxy =
+    runEventStreamClient
+      . SC.clientWithRoute
+        (S.Proxy :: S.Proxy (EventStreamClient m))
+        (S.Proxy :: S.Proxy (S.StreamGet ServerEventFraming EventStream a))
   hoistClientMonad pm S.Proxy =
     SC.hoistClientMonad
       pm
@@ -475,10 +498,11 @@ instance {-# OVERLAPPABLE #-} (FromServerEvent chunk, SC.RunStreamingClient m, S
 
 instance {-# OVERLAPPING #-} (FromServerEvent chunk, SC.RunStreamingClient m, S.FromSourceIO chunk a, S.BuildHeadersTo h) => SC.HasClient m (ServerSentEvents (S.Headers h a)) where
   type Client m (ServerSentEvents (S.Headers h a)) = SC.Client m (S.StreamGet ServerEventFraming EventStream (S.Headers h a))
-  clientWithRoute pm S.Proxy =
-    SC.clientWithRoute
-      pm
-      (S.Proxy :: S.Proxy (S.StreamGet ServerEventFraming EventStream (S.Headers h a)))
+  clientWithRoute _ S.Proxy =
+    runEventStreamClient
+      . SC.clientWithRoute
+        (S.Proxy :: S.Proxy (EventStreamClient m))
+        (S.Proxy :: S.Proxy (S.StreamGet ServerEventFraming EventStream (S.Headers h a)))
   hoistClientMonad pm S.Proxy =
     SC.hoistClientMonad
       pm
@@ -486,10 +510,11 @@ instance {-# OVERLAPPING #-} (FromServerEvent chunk, SC.RunStreamingClient m, S.
 
 instance {-# OVERLAPPABLE #-} (FromServerEvent chunk, SC.RunStreamingClient m, S.FromSourceIO chunk a) => SC.HasClient m (PostServerSentEvents a) where
   type Client m (PostServerSentEvents a) = SC.Client m (S.StreamPost ServerEventFraming EventStream a)
-  clientWithRoute pm S.Proxy =
-    SC.clientWithRoute
-      pm
-      (S.Proxy :: S.Proxy (S.StreamPost ServerEventFraming EventStream a))
+  clientWithRoute _ S.Proxy =
+    runEventStreamClient
+      . SC.clientWithRoute
+        (S.Proxy :: S.Proxy (EventStreamClient m))
+        (S.Proxy :: S.Proxy (S.StreamPost ServerEventFraming EventStream a))
   hoistClientMonad pm S.Proxy =
     SC.hoistClientMonad
       pm
@@ -497,10 +522,11 @@ instance {-# OVERLAPPABLE #-} (FromServerEvent chunk, SC.RunStreamingClient m, S
 
 instance {-# OVERLAPPING #-} (FromServerEvent chunk, SC.RunStreamingClient m, S.FromSourceIO chunk a, S.BuildHeadersTo h) => SC.HasClient m (PostServerSentEvents (S.Headers h a)) where
   type Client m (PostServerSentEvents (S.Headers h a)) = SC.Client m (S.StreamPost ServerEventFraming EventStream (S.Headers h a))
-  clientWithRoute pm S.Proxy =
-    SC.clientWithRoute
-      pm
-      (S.Proxy :: S.Proxy (S.StreamPost ServerEventFraming EventStream (S.Headers h a)))
+  clientWithRoute _ S.Proxy =
+    runEventStreamClient
+      . SC.clientWithRoute
+        (S.Proxy :: S.Proxy (EventStreamClient m))
+        (S.Proxy :: S.Proxy (S.StreamPost ServerEventFraming EventStream (S.Headers h a)))
   hoistClientMonad pm S.Proxy =
     SC.hoistClientMonad
       pm
