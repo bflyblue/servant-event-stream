@@ -39,6 +39,19 @@ instance FromServerEvent ChatEvent where
     Just "response.done" -> Right ChatDone
     _ -> Left "unknown event"
 
+-- Keeps events of unknown type, mirroring the haddock usage example.
+data ChatUpdate
+  = Known ChatEvent
+  | Unknown ServerEvent
+  deriving (Show, Eq)
+
+instance FromServerEvent ChatUpdate where
+  fromServerEvent ev = case eventType ev of
+    Just t
+      | t `elem` ["response.content.delta", "response.content.done", "response.done"] ->
+          Known <$> fromServerEvent ev
+    _ -> Right (Unknown ev)
+
 -- A simple type using DerivingVia for JSON-based SSE.
 data Temperature = Temperature {celsius :: Double}
   deriving (Show, Eq, Generic)
@@ -421,6 +434,10 @@ main = hspec $ do
     it "rejects unknown event type" $
       decodeC "event: other\ndata: hello\n"
         `shouldBe` Left "unknown event"
+
+    it "can keep events of unknown type" $
+      map (mimeUnrender (Proxy :: Proxy EventStream)) ["event: response.done\ndata: \n", "event: other\ndata: x\n"]
+        `shouldBe` [Right (Known ChatDone), Right (Unknown (serverEvent (Just "other") Nothing "x"))]
 
     it "rejects missing event type" $
       decodeC "data: hello\n"

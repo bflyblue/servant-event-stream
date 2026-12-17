@@ -63,6 +63,28 @@ JSON from the @data:@ field:
 >     Just "response.done"          -> Right ChatDone
 >     _                             -> Left "unknown event"
 
+If 'fromServerEvent' returns 'Left', the stream ends with that error. The
+instance above therefore stops at the first event whose type it does not know.
+A server may add event types over time, so consider a constructor for those:
+
+> data ChatUpdate
+>   = Known ChatEvent
+>   | Unknown ServerEvent
+>
+> instance FromServerEvent ChatUpdate where
+>   fromServerEvent ev = case eventType ev of
+>     Just t | t `elem` ["response.content.delta", "response.content.done", "response.done"] ->
+>       Known <$> fromServerEvent ev
+>     _ -> Right (Unknown ev)
+
+The client differs from a browser's @EventSource@ in two ways:
+
+* It does not reconnect when the stream ends. To resume a stream, make the
+  request again after the delay in 'eventRetry', and send the last 'eventId' in
+  a @Last-Event-ID@ header. Declare that header in your API type.
+* It does not check that the stream is valid UTF-8. The fields of a
+  t'ServerEvent' hold the bytes as received.
+
 == JSON via DerivingVia
 
 When every event carries the same JSON structure (no @event:@ type dispatch),
