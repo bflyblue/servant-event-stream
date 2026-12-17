@@ -183,7 +183,8 @@ data ServerEvent = ServerEvent
   { eventType :: !(Maybe LBS.ByteString)
   -- ^ The @event:@ field, used by clients to dispatch via @addEventListener@.
   , eventId :: !(Maybe LBS.ByteString)
-  -- ^ The @id:@ field. Sent as @Last-Event-ID@ on reconnection.
+  -- ^ The @id:@ field. Sent as @Last-Event-ID@ on reconnection. When received
+  -- from a stream, an event without this field has the last id the stream sent.
   , eventData :: !LBS.ByteString
   -- ^ The @data:@ payload. Multi-line values are split across multiple @data:@ fields on the wire.
   , eventComment :: !(Maybe LBS.ByteString)
@@ -417,11 +418,12 @@ dropBOM onFirst = (,) id . Yield . filter (not . BS.isPrefixOf bom) . zipWith ($
 give no event, so a comment sent as a keepalive never reaches the decoder.
 
 An @id:@ or @retry:@ with no @data:@ still takes effect. The state is the last
-valid one of each, to add to the next event.
+valid one of each, to add to the next event. An id also goes to every later
+event, until another replaces it or an empty one clears it.
 -}
 decodeBlock :: (LBS.ByteString -> Either String a) -> [BS.ByteString] -> [BS.ByteString] -> ([BS.ByteString], StepT m a -> StepT m a)
 decodeBlock f pending ls
-  | any (`hasName` "data") ls = ([], either (const . Error) Yield event)
+  | any (`hasName` "data") ls = (filter (not . BS.null . fieldValue) lastId, either (const . Error) Yield event)
   | otherwise = (lastId <> lastRetry, Skip)
  where
   event = f (LBS.fromStrict (C8S.unlines fields))

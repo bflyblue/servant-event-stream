@@ -443,7 +443,7 @@ main = hspec $ do
 
     it "adds an id and a retry sent without data to the next event" $
       events ["id: 7\n\nretry: 10\n\n: ping\n\ndata: a\n\ndata: b\n\n"]
-        `shouldBe` ([ServerEvent Nothing (Just "7") "a" Nothing (Just 10), dataEvent "b"], Nothing)
+        `shouldBe` ([ServerEvent Nothing (Just "7") "a" Nothing (Just 10), serverEvent Nothing (Just "7") "b"], Nothing)
 
     it "prefers an event's own id and retry to ones sent before it" $
       events ["id: 7\nretry: 10\n\nid: 8\nretry: 20\ndata: a\n\n"]
@@ -457,6 +457,14 @@ main = hspec $ do
     it "fires three events for the spec's example of comments and ids" $
       events [": test stream\n\ndata: first event\nid: 1\n\ndata:second event\nid\n\ndata:  third event\n\n"]
         `shouldBe` ([serverEvent Nothing (Just "1") "first event", serverEvent Nothing (Just "") "second event", dataEvent " third event"], Nothing)
+
+    it "gives later events the last id sent" $
+      events ["id: 1\ndata: a\n\ndata: b\n\nid: 2\ndata: c\n\ndata: d\n\n"]
+        `shouldBe` ([serverEvent Nothing (Just i) d | (i, d) <- [("1", "a"), ("1", "b"), ("2", "c"), ("2", "d")]], Nothing)
+
+    it "stops giving later events an id once an empty one clears it" $
+      events ["id: 1\ndata: a\n\nid\ndata: b\n\ndata: c\n\n"]
+        `shouldBe` ([serverEvent Nothing (Just "1") "a", serverEvent Nothing (Just "") "b", dataEvent "c"], Nothing)
 
     it "ends the stream at an event that does not decode" $
       (stream ["data: {\"celsius\":1}\n\ndata: x\n\ndata: {\"celsius\":2}\n\n"] :: ([Temperature], Maybe String))
