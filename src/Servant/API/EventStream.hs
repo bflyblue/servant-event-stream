@@ -238,11 +238,13 @@ encodeServerEvent e =
   sanitize = C8.filter (\c -> c /= '\r' && c /= '\n')
   sanitizeId = C8.filter (\c -> c /= '\r' && c /= '\n' && c /= '\0')
 
-  -- Unlike 'C8.lines', this keeps the empty line after a trailing LF, which the
-  -- client needs to restore that LF.
-  safedata bs = case C8.split '\n' (C8.filter (/= '\r') bs) of
-    [] -> [""]
-    xs -> xs
+  -- A line ends in CRLF, LF or CR. Unlike 'C8.lines', this keeps the empty line
+  -- after a trailing line ending, which the client needs to restore it.
+  safedata bs = case C8.break (\c -> c == '\n' || c == '\r') bs of
+    (line, "") -> [line]
+    (line, rest)
+      | "\r\n" `LBS.isPrefixOf` rest -> line : safedata (LBS.drop 2 rest)
+      | otherwise -> line : safedata (LBS.drop 1 rest)
 
 -- ---------------------------------------------------------------------------
 -- Receiving events
