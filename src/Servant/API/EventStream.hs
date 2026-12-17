@@ -134,6 +134,7 @@ import Data.List (foldl')
 #if !MIN_VERSION_base(4,11,0)
 import Data.Semigroup
 #endif
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import GHC.Generics (Generic)
 import Network.HTTP.Media (matches, parseAccept, (//))
@@ -476,13 +477,13 @@ instance (SC.RunStreamingClient m) => SC.RunStreamingClient (EventStreamClient m
   withStreamingRequest req k = EventStreamClient . SC.withStreamingRequest req $ \response ->
     -- The errors that servant gives for other responses. As in servant-client,
     -- an error in a streaming response is thrown in IO.
-    case lookup "Content-Type" (toList (SC.responseHeaders response)) of
-      Nothing -> throwIO (SC.UnsupportedContentType ("application" // "octet-stream") ("" <$ response))
-      Just header -> case parseAccept header of
-        Nothing -> throwIO (SC.InvalidContentTypeHeader ("" <$ response))
-        Just mediaType
-          | mediaType `matches` S.contentType (S.Proxy :: S.Proxy EventStream) -> k response
-          | otherwise -> throwIO (SC.UnsupportedContentType mediaType ("" <$ response))
+    case parseAccept (contentTypeOf response) of
+      Nothing -> throwIO (SC.InvalidContentTypeHeader ("" <$ response))
+      Just mediaType
+        | mediaType `matches` S.contentType (S.Proxy :: S.Proxy EventStream) -> k response
+        | otherwise -> throwIO (SC.UnsupportedContentType mediaType ("" <$ response))
+   where
+    contentTypeOf = fromMaybe "application/octet-stream" . lookup "Content-Type" . toList . SC.responseHeaders
 
 instance {-# OVERLAPPABLE #-} (FromServerEvent chunk, SC.RunStreamingClient m, S.FromSourceIO chunk a) => SC.HasClient m (ServerSentEvents a) where
   type Client m (ServerSentEvents a) = SC.Client m (S.StreamGet ServerEventFraming EventStream a)

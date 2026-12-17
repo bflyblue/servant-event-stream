@@ -2,6 +2,7 @@
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE DerivingVia #-}
 {-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -13,6 +14,7 @@ module Main (main) where
 
 import Control.Exception (try)
 import Control.Monad (void)
+import Control.Monad.Trans.Reader (ReaderT (..))
 import Data.Aeson (FromJSON, ToJSON)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Lazy as LBS
@@ -131,22 +133,16 @@ bom :: LBS.ByteString
 bom = "\xEF\xBB\xBF"
 
 -- | A client that receives an empty stream with the given content type.
-newtype TestClient a = TestClient {runTestClient :: Maybe BS.ByteString -> IO a}
+newtype TestClient a = TestClient (ReaderT (Maybe BS.ByteString) IO a)
+  deriving newtype (Functor, Applicative, Monad)
 
-instance Functor TestClient where
-  fmap f (TestClient run) = TestClient (fmap f . run)
-
-instance Applicative TestClient where
-  pure = TestClient . const . pure
-  TestClient f <*> TestClient run = TestClient (\contentType -> f contentType <*> run contentType)
-
-instance Monad TestClient where
-  TestClient run >>= f = TestClient (\contentType -> run contentType >>= \a -> runTestClient (f a) contentType)
+runTestClient :: TestClient a -> Maybe BS.ByteString -> IO a
+runTestClient (TestClient client) = runReaderT client
 
 instance SC.RunClient TestClient
 
 instance SC.RunStreamingClient TestClient where
-  withStreamingRequest _ k = TestClient $ \contentType ->
+  withStreamingRequest _ k = TestClient . ReaderT $ \contentType ->
     k (SC.Response ok200 (fromList [("Content-Type", t) | Just t <- [contentType]]) http11 mempty)
 
 main :: IO ()
