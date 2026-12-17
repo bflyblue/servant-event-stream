@@ -421,6 +421,43 @@ main = hspec $ do
       events ["data: a\r", "\ndata: b\r", "", "\n\r", "\ndata: c\r\n\r\n"]
         `shouldBe` ([dataEvent "a\nb", dataEvent "c"], Nothing)
 
+    it "gives no event for a comment" $
+      events [": ping\n\ndata: a\n\n: ping\n\n"]
+        `shouldBe` ([dataEvent "a"], Nothing)
+
+    it "gives no event for an event type without data" $
+      events ["event: x\n\ndata: a\n\n"]
+        `shouldBe` ([dataEvent "a"], Nothing)
+
+    it "gives an event for an empty data field" $
+      events ["event: x\ndata\n\n"]
+        `shouldBe` ([serverEvent (Just "x") Nothing ""], Nothing)
+
+    it "keeps a typed stream open across comments" $
+      stream ["event: response.content.delta\ndata: a\n\n: ping\n\nevent: response.done\ndata: \n\n"]
+        `shouldBe` ([ContentDelta "a", ChatDone], Nothing)
+
+    it "keeps a JSON stream open across comments and retries" $
+      stream ["retry: 10\n\ndata: {\"celsius\":1}\n\n: ping\n\ndata: {\"celsius\":2}\n\n"]
+        `shouldBe` ([Temperature 1, Temperature 2], Nothing)
+
+    it "adds an id and a retry sent without data to the next event" $
+      events ["id: 7\n\nretry: 10\n\n: ping\n\ndata: a\n\ndata: b\n\n"]
+        `shouldBe` ([ServerEvent Nothing (Just "7") "a" Nothing (Just 10), dataEvent "b"], Nothing)
+
+    it "prefers an event's own id and retry to ones sent before it" $
+      events ["id: 7\nretry: 10\n\nid: 8\nretry: 20\ndata: a\n\n"]
+        `shouldBe` ([ServerEvent Nothing (Just "8") "a" Nothing (Just 20)], Nothing)
+
+    it "ignores an invalid id or retry sent without data" $
+      events ["id: 7\nretry: 10\n\nid: 8\0\nretry: x\n\nretry:\n\ndata: a\n\n"]
+        `shouldBe` ([ServerEvent Nothing (Just "7") "a" Nothing (Just 10)], Nothing)
+
+    -- The second example stream in the spec.
+    it "fires three events for the spec's example of comments and ids" $
+      events [": test stream\n\ndata: first event\nid: 1\n\ndata:second event\nid\n\ndata:  third event\n\n"]
+        `shouldBe` ([serverEvent Nothing (Just "1") "first event", serverEvent Nothing (Just "") "second event", dataEvent " third event"], Nothing)
+
     it "ends the stream at an event that does not decode" $
       (stream ["data: {\"celsius\":1}\n\ndata: x\n\ndata: {\"celsius\":2}\n\n"] :: ([Temperature], Maybe String))
         `shouldSatisfy` \case ([Temperature 1], Just _) -> True; _ -> False
