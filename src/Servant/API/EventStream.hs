@@ -139,7 +139,7 @@ import qualified Servant as S
 import qualified Servant.Client.Core as SC
 import qualified Servant.Foreign as SF
 import qualified Servant.Foreign.Internal as SFI
-import Servant.Types.SourceT (transformWithAtto)
+import Servant.Types.SourceT (mapMaybe, transformWithAtto)
 
 -- ---------------------------------------------------------------------------
 -- Content type
@@ -395,19 +395,16 @@ instance S.FramingRender ServerEventFraming where
   framingRender _ f = fmap (\x -> f x <> "\n")
 
 instance S.FramingUnrender ServerEventFraming where
-  framingUnrender _ f = transformWithAtto (eventParser f)
+  framingUnrender _ f = mapMaybe id . transformWithAtto (eventParser f)
 
-eventParser :: (LBS.ByteString -> Either String a) -> A.Parser a
+-- | The next event, or 'Nothing' for a blank line that does not end an event.
+eventParser :: (LBS.ByteString -> Either String a) -> A.Parser (Maybe a)
 eventParser f = do
   ls <- collectLines
-  case ls of
-    [] -> fail "empty event"
-    _ -> do
-      let block = stripBOM (BS.intercalate "\n" ls <> "\n")
-      case f (LBS.fromStrict block) of
-        Left err -> fail err
-        Right a -> pure a
+  if null ls then pure Nothing else Just <$> decode ls
  where
+  decode = either fail pure . f . LBS.fromStrict . stripBOM . C8S.unlines
+
   collectLines = do
     atEnd <- A.atEnd
     if atEnd
