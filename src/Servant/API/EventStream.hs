@@ -202,11 +202,11 @@ serverEvent typ eid dat = ServerEvent typ eid dat Nothing Nothing
 dataEvent :: LBS.ByteString -> ServerEvent
 dataEvent dat = ServerEvent Nothing Nothing dat Nothing Nothing
 
--- | Construct a comment-only event, useful as a keepalive heartbeat.
+-- | Construct a comment-only event, useful as a keepalive heartbeat. Clients fire no event for it.
 commentEvent :: LBS.ByteString -> ServerEvent
 commentEvent c = ServerEvent Nothing Nothing "" (Just c) Nothing
 
--- | Construct a retry event that sets the client's reconnection delay in milliseconds.
+-- | Construct a retry event that sets the client's reconnection delay in milliseconds. Clients fire no event for it.
 retryEvent :: Word -> ServerEvent
 retryEvent ms = ServerEvent Nothing Nothing "" Nothing (Just ms)
 
@@ -230,8 +230,12 @@ encodeServerEvent e =
     <> maybe mempty (\ms -> "retry: " <> C8.pack (show ms) <> "\n") (eventRetry e)
     <> optional "event:" (sanitize <$> eventType e)
     <> optional "id:" (sanitizeId <$> eventId e)
-    <> mconcat (map (field "data:") (safedata (eventData e)))
+    <> (if dispatches then mconcat (map (field "data:") (safedata (eventData e))) else mempty)
  where
+  -- A client fires an event for any block with a data field, even an empty one.
+  -- Leave it out of an event that has only a comment or a retry.
+  dispatches = e == dataEvent "" || e /= ServerEvent Nothing Nothing "" (eventComment e) (eventRetry e)
+
   optional name = maybe mempty (field name)
   field name val = name <> " " <> val <> "\n"
 
