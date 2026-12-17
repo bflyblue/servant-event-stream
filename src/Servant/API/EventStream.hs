@@ -304,7 +304,13 @@ decodeServerEvent input =
     | not (BS.null bs) && C8S.head bs == ' ' = BS.drop 1 bs
     | otherwise = bs
 
-  parseWord = C8S.foldl' (\n c -> n * 10 + fromIntegral (digitToInt c)) 0
+  -- a value too large for a Word becomes the largest one
+  parseWord = C8S.foldl' addDigit 0
+  addDigit n c
+    | n > (maxBound - digit) `div` 10 = maxBound
+    | otherwise = n * 10 + digit
+   where
+    digit = fromIntegral (digitToInt c)
 
   splitLines bs = map stripCR (C8S.split '\n' bs)
    where
