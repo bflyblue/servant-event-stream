@@ -302,6 +302,14 @@ main = hspec $ do
       decode "retry: abc\ndata: x\n"
         `shouldBe` Right (dataEvent "x")
 
+    it "decodes the largest retry" $
+      decode (render (retryEvent maxBound))
+        `shouldBe` Right (retryEvent maxBound)
+
+    it "limits a retry too large for a Word" $
+      map (fmap eventRetry . decode) ["retry: 18446744073709551616\n", "retry: 99999999999999999999999999\n"]
+        `shouldBe` replicate 2 (Right (Just maxBound))
+
     it "ignores retry with empty value" $
       decode "retry:\ndata: x\n"
         `shouldBe` Right (dataEvent "x")

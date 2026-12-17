@@ -313,7 +313,9 @@ decodeServerEvent input =
     | not (BS.null bs) && C8S.head bs == ' ' = BS.drop 1 bs
     | otherwise = bs
 
-  parseWord = C8S.foldl' (\n c -> n * 10 + fromIntegral (digitToInt c)) 0
+  -- a value too large for a Word becomes the largest one
+  parseWord = fromInteger . C8S.foldl' (\n c -> min maxWord (n * 10 + toInteger (digitToInt c))) 0
+  maxWord = toInteger (maxBound :: Word)
 
   -- A line ends in CRLF, LF or CR. Splitting a CRLF twice gives an empty line,
   -- which is skipped.
