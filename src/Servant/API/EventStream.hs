@@ -315,12 +315,9 @@ decodeServerEvent input =
 
   parseWord = C8S.foldl' (\n c -> n * 10 + fromIntegral (digitToInt c)) 0
 
-  splitLines bs = map stripCR (C8S.split '\n' bs)
-   where
-    stripCR s
-      | BS.null s = s
-      | C8S.last s == '\r' = BS.init s
-      | otherwise = s
+  -- A line ends in CRLF, LF or CR. Splitting a CRLF twice gives an empty line,
+  -- which is skipped.
+  splitLines = C8S.splitWith (\c -> c == '\r' || c == '\n')
 
 -- ---------------------------------------------------------------------------
 -- JSON helpers
