@@ -384,6 +384,19 @@ main = hspec $ do
       events ["data: a\n\n", "\n", "\r\n", "data: b\n\n"]
         `shouldBe` ([dataEvent "a", dataEvent "b"], Nothing)
 
+    it "discards an event cut off by the end of the stream" $
+      events ["data: a\n\ndata: par"]
+        `shouldBe` ([dataEvent "a"], Nothing)
+
+    it "discards an event with no blank line after it" $
+      events ["data: a\n\ndata: b\n"]
+        `shouldBe` ([dataEvent "a"], Nothing)
+
+    -- The third example stream in the spec.
+    it "fires two events for the spec's example of empty data" $
+      events ["data\n\ndata\ndata\n\ndata:"]
+        `shouldBe` ([dataEvent "", dataEvent "\n"], Nothing)
+
     it "ends the stream at an event that does not decode" $
       (stream ["data: {\"celsius\":1}\n\ndata: x\n\ndata: {\"celsius\":2}\n\n"] :: ([Temperature], Maybe String))
         `shouldSatisfy` \case ([Temperature 1], Just _) -> True; _ -> False

@@ -400,25 +400,25 @@ instance S.FramingUnrender ServerEventFraming where
 -- | The next event, or 'Nothing' for a blank line that does not end an event.
 eventParser :: (LBS.ByteString -> Either String a) -> A.Parser (Maybe a)
 eventParser f = do
-  ls <- collectLines
+  ls <- eventBlock
   if null ls then pure Nothing else Just <$> decode ls
  where
   decode = either fail pure . f . LBS.fromStrict . stripBOM . C8S.unlines
 
-  collectLines = do
-    atEnd <- A.atEnd
-    if atEnd
-      then pure []
-      else do
-        line <- A.takeWhile (\c -> c /= '\n' && c /= '\r')
-        -- consume line ending: CRLF, CR, or LF
-        _ <- A.option () (A.char '\r' *> pure ())
-        _ <- A.option () (A.char '\n' *> pure ())
-        if BS.null line
-          then pure []
-          else do
-            rest <- collectLines
-            pure (line : rest)
+{- | The lines of an event, up to the blank line that ends it. Gives no lines for
+an event that the end of the stream cuts off, as the spec requires.
+-}
+eventBlock :: A.Parser [BS.ByteString]
+eventBlock = A.choice [go, [] <$ A.takeByteString]
+ where
+  go = do
+    line <- A.takeTill isEOL
+    _ <- skipLF =<< A.satisfy isEOL
+    if BS.null line then pure [] else (line :) <$> go
+  -- the LF of a CRLF
+  skipLF '\r' = A.option '\n' (A.char '\n')
+  skipLF end = pure end
+  isEOL c = c == '\r' || c == '\n'
 
 -- ---------------------------------------------------------------------------
 -- Servant integration
