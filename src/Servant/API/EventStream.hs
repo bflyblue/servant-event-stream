@@ -78,6 +78,12 @@ A server may add event types over time, so consider a constructor for those:
 >       Known <$> fromServerEvent ev
 >     _ -> Right (Unknown ev)
 
+The client rejects a response whose content type is not @text\/event-stream@,
+with a 'SC.ClientError' thrown in 'IO'. For a server that sends the wrong content
+type, use servant's own combinator, which does not check it:
+
+> type MyApi = "chat" :> StreamGet ServerEventFraming EventStream (SourceIO ChatEvent)
+
 The client differs from a browser's @EventSource@ in two ways:
 
 * It does not reconnect when the stream ends. To resume a stream, make the
@@ -494,7 +500,7 @@ eventBlock = A.choice [go, [] <$ A.takeByteString]
   skipLF end = pure end
   isEOL c = c == '\r' || c == '\n'
 
-{- | Map over a stream with a state, like 'mapAccumL'. Each element gives the next
+{- | Map over a stream with a state, like @mapAccumL@. Each element gives the next
 state, and what to put in front of the rest of the stream.
 -}
 mapAccumStep :: (Functor m) => (s -> a -> (s, StepT m b -> StepT m b)) -> s -> StepT m a -> StepT m b

@@ -1,5 +1,51 @@
 # Revision history for servant-event-stream
 
+## 0.5.0.0 -- 2026-12-17
+
+This release brings the client and the encoder in line with the
+[WHATWG SSE spec](https://html.spec.whatwg.org/multipage/server-sent-events.html).
+It changes no types, so code that compiles with 0.4 still compiles, but it can
+behave differently. See the
+[upgrading guide](https://github.com/bflyblue/servant-event-stream/blob/main/docs/upgrading-from-0.4.md).
+
+Breaking changes to the client:
+
+* **Breaking**: Reject a response whose `Content-Type` is not
+  `text/event-stream`, or is missing. This throws `UnsupportedContentType` or
+  `InvalidContentTypeHeader` in `IO`. For a server that sends the wrong type, use
+  `StreamGet ServerEventFraming EventStream` in place of `ServerSentEvents`.
+* **Breaking**: Give no event for a block without a `data:` field. An event with a
+  name but no `data:` line, such as a bare `event: done`, is now skipped.
+  Keepalive comments no longer end a typed stream. An `id:` or `retry:` sent
+  without data is added to the next event.
+* **Breaking**: Give an event without an `id:` field the last id that the stream
+  sent.
+* **Breaking**: Discard an event that the end of the stream cuts off. A server must
+  send a blank line after its last event.
+
+Breaking changes to the encoder:
+
+* **Breaking**: Keep a trailing newline in `eventData`. It used to be lost.
+* **Breaking**: `commentEvent` and `retryEvent` no longer send an empty `data:`
+  field, which made browsers fire an empty `message` event.
+
+Fixes:
+
+* Ignore extra blank lines in a received stream. They used to end the stream with
+  an error.
+* Strip a byte order mark only from the start of a received stream, not from
+  every event.
+* Give events from a stream with CR line endings without waiting for more input.
+* Accept lines that end in a lone CR in `decodeServerEvent`.
+* Decode an empty `event:` field as `Nothing`, which means the same as no field.
+* Limit a received `retry:` that is too large for a `Word` to `maxBound`. It used
+  to wrap around.
+* Send a lone CR in `eventData` as a line break. It used to be deleted.
+* Remove the `Failed reading: ` prefix from the text of a decoding error in a
+  stream.
+* Document what the client leaves to the caller: unknown event types,
+  reconnecting, and checking for UTF-8.
+
 ## 0.4.0.3 -- 2026-12-16
 
 * Allow `aeson` 2.3 in the library and test suite.
