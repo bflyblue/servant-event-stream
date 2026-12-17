@@ -131,6 +131,7 @@ import Data.List (foldl')
 #if !MIN_VERSION_base(4,11,0)
 import Data.Semigroup
 #endif
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import GHC.Generics (Generic)
 import Network.HTTP.Media ((//))
@@ -398,21 +399,47 @@ instance S.FramingRender ServerEventFraming where
   framingRender _ f = fmap (\x -> f x <> "\n")
 
 instance S.FramingUnrender ServerEventFraming where
-  framingUnrender _ f = mapStepT (mapAccumStep (decodeBlock f) stripBOM . transformStepWithAtto eventBlock)
+  framingUnrender _ f =
+    mapStepT $
+      mapAccumStep (decodeBlock f) []
+        . mapAccumStep dropBOM stripBOM
+        . transformStepWithAtto eventBlock
 
-{- | Decode the lines of an event. No lines give no event.
-
-The state is what to do with the first line. Only the start of the stream may
-have a BOM. Elsewhere a BOM is part of the field name, which makes the field an
-unknown one. Such a field is dropped, because 'decodeServerEvent' would strip
-the BOM.
+{- | Strip the BOM that may start a stream. Elsewhere a BOM is part of the field
+name, which makes the field an unknown one. Such a field is dropped, because
+'decodeServerEvent' would strip the BOM. The state is what to do with the first
+line.
 -}
-decodeBlock :: (LBS.ByteString -> Either String a) -> (BS.ByteString -> BS.ByteString) -> [BS.ByteString] -> (BS.ByteString -> BS.ByteString, StepT m a -> StepT m a)
-decodeBlock f onFirst ls
-  | null fields = (id, Skip)
-  | otherwise = (id, either (const . Error) Yield (f (LBS.fromStrict (C8S.unlines fields))))
+dropBOM :: (BS.ByteString -> BS.ByteString) -> [BS.ByteString] -> (BS.ByteString -> BS.ByteString, StepT m [BS.ByteString] -> StepT m [BS.ByteString])
+dropBOM onFirst = (,) id . Yield . filter (not . BS.isPrefixOf bom) . zipWith ($) (onFirst : repeat id)
+
+{- | Decode the lines of an event. As in a browser, lines with no @data:@ field
+give no event, so a comment sent as a keepalive never reaches the decoder.
+
+An @id:@ or @retry:@ with no @data:@ still takes effect. The state is the last
+valid one of each, to add to the next event.
+-}
+decodeBlock :: (LBS.ByteString -> Either String a) -> [BS.ByteString] -> [BS.ByteString] -> ([BS.ByteString], StepT m a -> StepT m a)
+decodeBlock f pending ls
+  | any (`hasName` "data") ls = ([], either (const . Error) Yield event)
+  | otherwise = (lastId <> lastRetry, Skip)
  where
-  fields = filter (not . BS.isPrefixOf bom) (zipWith ($) (onFirst : repeat id) ls)
+  event = f (LBS.fromStrict (C8S.unlines fields))
+  fields = pending <> ls
+  lastId = lastOf (\l -> l `hasName` "id" && C8S.notElem '\0' l)
+  lastRetry = lastOf (\l -> l `hasName` "retry" && isDigits (fieldValue l))
+  lastOf p = take 1 (reverse (filter p fields))
+  isDigits v = not (BS.null v) && C8S.all isDigit v
+
+-- | Whether a line is a field with this name.
+hasName :: BS.ByteString -> BS.ByteString -> Bool
+hasName line name = C8S.takeWhile (/= ':') line == name
+
+-- | The value of a field: what follows the colon, less one leading space.
+fieldValue :: BS.ByteString -> BS.ByteString
+fieldValue line = fromMaybe value (BS.stripPrefix " " value)
+ where
+  value = BS.drop 1 (C8S.dropWhile (/= ':') line)
 
 {- | The lines of an event, up to the blank line that ends it. Gives no lines for
 an event that the end of the stream cuts off, as the spec requires.
