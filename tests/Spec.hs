@@ -397,6 +397,22 @@ main = hspec $ do
       events ["data\n\ndata\ndata\n\ndata:"]
         `shouldBe` ([dataEvent "", dataEvent "\n"], Nothing)
 
+    it "strips a BOM at the start of the stream" $
+      events [LBS.toStrict bom <> "data: a\n\n"]
+        `shouldBe` ([dataEvent "a"], Nothing)
+
+    it "strips a BOM split across chunks" $
+      events ["\xEF", "\xBB", "\xBF\&data: a\n\n"]
+        `shouldBe` ([dataEvent "a"], Nothing)
+
+    it "treats a later BOM as part of the field name" $
+      events ["event: x\ndata: a\n\n" <> LBS.toStrict bom <> "event: y\ndata: b\n\n"]
+        `shouldBe` ([serverEvent (Just "x") Nothing "a", dataEvent "b"], Nothing)
+
+    it "strips only one BOM at the start of the stream" $
+      events [LBS.toStrict (bom <> bom) <> "event: y\ndata: a\n\n"]
+        `shouldBe` ([dataEvent "a"], Nothing)
+
     it "ends the stream at an event that does not decode" $
       (stream ["data: {\"celsius\":1}\n\ndata: x\n\ndata: {\"celsius\":2}\n\n"] :: ([Temperature], Maybe String))
         `shouldSatisfy` \case ([Temperature 1], Just _) -> True; _ -> False

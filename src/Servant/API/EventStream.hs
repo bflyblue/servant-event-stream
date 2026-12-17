@@ -139,7 +139,7 @@ import qualified Servant as S
 import qualified Servant.Client.Core as SC
 import qualified Servant.Foreign as SF
 import qualified Servant.Foreign.Internal as SFI
-import Servant.Types.SourceT (mapMaybe, transformWithAtto)
+import Servant.Types.SourceT (StepT (..), mapStepT, transformStepWithAtto)
 
 -- ---------------------------------------------------------------------------
 -- Content type
@@ -365,8 +365,11 @@ jsonData = Aeson.eitherDecode . eventData
 -- | Strip a leading UTF-8 BOM (@\\xEF\\xBB\\xBF@) if present, per the WHATWG SSE spec.
 stripBOM :: BS.ByteString -> BS.ByteString
 stripBOM bs
-  | "\xEF\xBB\xBF" `BS.isPrefixOf` bs = BS.drop 3 bs
+  | bom `BS.isPrefixOf` bs = BS.drop 3 bs
   | otherwise = bs
+
+bom :: BS.ByteString
+bom = "\xEF\xBB\xBF"
 
 -- ---------------------------------------------------------------------------
 -- Recommended headers
@@ -395,15 +398,21 @@ instance S.FramingRender ServerEventFraming where
   framingRender _ f = fmap (\x -> f x <> "\n")
 
 instance S.FramingUnrender ServerEventFraming where
-  framingUnrender _ f = mapMaybe id . transformWithAtto (eventParser f)
+  framingUnrender _ f = mapStepT (mapAccumStep (decodeBlock f) stripBOM . transformStepWithAtto eventBlock)
 
--- | The next event, or 'Nothing' for a blank line that does not end an event.
-eventParser :: (LBS.ByteString -> Either String a) -> A.Parser (Maybe a)
-eventParser f = do
-  ls <- eventBlock
-  if null ls then pure Nothing else Just <$> decode ls
+{- | Decode the lines of an event. No lines give no event.
+
+The state is what to do with the first line. Only the start of the stream may
+have a BOM. Elsewhere a BOM is part of the field name, which makes the field an
+unknown one. Such a field is dropped, because 'decodeServerEvent' would strip
+the BOM.
+-}
+decodeBlock :: (LBS.ByteString -> Either String a) -> (BS.ByteString -> BS.ByteString) -> [BS.ByteString] -> (BS.ByteString -> BS.ByteString, StepT m a -> StepT m a)
+decodeBlock f onFirst ls
+  | null fields = (id, Skip)
+  | otherwise = (id, either (const . Error) Yield (f (LBS.fromStrict (C8S.unlines fields))))
  where
-  decode = either fail pure . f . LBS.fromStrict . stripBOM . C8S.unlines
+  fields = filter (not . BS.isPrefixOf bom) (zipWith ($) (onFirst : repeat id) ls)
 
 {- | The lines of an event, up to the blank line that ends it. Gives no lines for
 an event that the end of the stream cuts off, as the spec requires.
@@ -419,6 +428,18 @@ eventBlock = A.choice [go, [] <$ A.takeByteString]
   skipLF '\r' = A.option '\n' (A.char '\n')
   skipLF end = pure end
   isEOL c = c == '\r' || c == '\n'
+
+{- | Map over a stream with a state, like 'mapAccumL'. Each element gives the next
+state, and what to put in front of the rest of the stream.
+-}
+mapAccumStep :: (Functor m) => (s -> a -> (s, StepT m b -> StepT m b)) -> s -> StepT m a -> StepT m b
+mapAccumStep f = go
+ where
+  go _ Stop = Stop
+  go _ (Error err) = Error err
+  go st (Skip s) = Skip (go st s)
+  go st (Effect ms) = Effect (go st <$> ms)
+  go st (Yield a s) = let (st', emit) = f st a in emit (go st' s)
 
 -- ---------------------------------------------------------------------------
 -- Servant integration
