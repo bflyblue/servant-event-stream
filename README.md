@@ -50,7 +50,7 @@ data Temperature = Temperature { celsius :: Double }
   deriving (ToServerEvent, FromServerEvent) via JsonData Temperature
 ```
 
-See the [Haddock documentation](https://hackage.haskell.org/package/servant-event-stream/docs/Servant-API-EventStream.html) for the full API reference, or the [upgrading guide](docs/upgrading-from-0.3.md) if you're coming from 0.3.
+See the [Haddock documentation](https://hackage.haskell.org/package/servant-event-stream/docs/Servant-API-EventStream.html) for the full API reference, or the upgrading guides if you're coming from [0.4](docs/upgrading-from-0.4.md) or [0.3](docs/upgrading-from-0.3.md).
 
 ## Coming from servant's built-in SSE
 

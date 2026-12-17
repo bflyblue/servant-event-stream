@@ -25,7 +25,7 @@ import GHC.Exts (fromList)
 import GHC.Generics (Generic)
 import Network.HTTP.Types (http11, ok200)
 import qualified Servant.Client.Core as SC
-import Servant.API (SourceIO, getResponse)
+import Servant.API (SourceIO, StreamGet, StreamPost, getResponse)
 import Servant.API.ContentTypes (mimeRender, mimeUnrender)
 import Servant.API.EventStream
 import Servant.API.Stream (framingUnrender)
@@ -686,6 +686,13 @@ main = hspec $ do
       void (getResponse <$> client (Proxy :: Proxy (ServerSentEvents (RecommendedEventSourceHeaders (SourceIO ServerEvent)))))
     check "PostServerSentEvents with headers" $
       void (getResponse <$> client (Proxy :: Proxy (PostServerSentEvents (RecommendedEventSourceHeaders (SourceIO ServerEvent)))))
+
+    -- The way around the check that the haddock and the upgrading guide give.
+    it "does not apply to StreamGet and StreamPost" $ do
+      let get = void (client (Proxy :: Proxy (StreamGet ServerEventFraming EventStream (SourceIO ServerEvent))) :: TestClient (SourceIO ServerEvent))
+          post = void (client (Proxy :: Proxy (StreamPost ServerEventFraming EventStream (SourceIO ServerEvent))) :: TestClient (SourceIO ServerEvent))
+      mapM (uncurry runTestClient) [(request, contentType) | request <- [get, post], contentType <- [Just "text/plain", Nothing]]
+        `shouldReturn` [(), (), (), ()]
 
   describe "roundtrip properties" $ do
     prop "encode then decode is identity for canonical ServerEvent" $ \e ->
