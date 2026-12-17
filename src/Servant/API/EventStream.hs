@@ -131,6 +131,7 @@ import Data.List (foldl')
 #if !MIN_VERSION_base(4,11,0)
 import Data.Semigroup
 #endif
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import GHC.Generics (Generic)
 import Network.HTTP.Media ((//))
@@ -238,13 +239,13 @@ encodeServerEvent e =
   sanitize = C8.filter (\c -> c /= '\r' && c /= '\n')
   sanitizeId = C8.filter (\c -> c /= '\r' && c /= '\n' && c /= '\0')
 
-  -- A line ends in CRLF, LF or CR. Unlike 'C8.lines', this keeps the empty line
-  -- after a trailing line ending, which the client needs to restore it.
-  safedata bs = case C8.break (\c -> c == '\n' || c == '\r') bs of
-    (line, "") -> [line]
-    (line, rest)
-      | "\r\n" `LBS.isPrefixOf` rest -> line : safedata (LBS.drop 2 rest)
-      | otherwise -> line : safedata (LBS.drop 1 rest)
+  -- The added LF makes 'C8.lines' keep the empty line after a trailing LF, which
+  -- the client needs to restore that LF.
+  safedata = C8.lines . (<> "\n") . crToLF
+
+  -- A CR becomes an LF, and takes the LF of a CRLF with it.
+  crToLF = LBS.intercalate "\n" . zipWith ($) (id : repeat dropLF) . C8.split '\r'
+  dropLF s = fromMaybe s (LBS.stripPrefix "\n" s)
 
 -- ---------------------------------------------------------------------------
 -- Receiving events
