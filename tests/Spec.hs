@@ -48,13 +48,14 @@ data Temperature = Temperature {celsius :: Double}
 -- Arbitrary instance for roundtrip property testing.
 -- Generates "canonical" ServerEvent values that survive encode/decode:
 --   - no CR or LF in single-line fields (type, id, comment)
+--   - no empty type (the same as no type)
 --   - no NULL in id (spec says to ignore id fields containing NULL)
 --   - no CR in data, no trailing LF in data
 -- Includes non-ASCII bytes (128-255) to exercise the full byte range.
 instance Arbitrary ServerEvent where
   arbitrary =
     ServerEvent
-      <$> genMaybe genSafeLine
+      <$> genMaybe (genSafeLine `suchThat` (not . LBS.null))
       <*> genMaybe genSafeId
       <*> genSafeData
       <*> genMaybe genSafeLine
@@ -306,6 +307,10 @@ main = hspec $ do
     it "decodes event type" $
       decode "event: update\ndata: x\n"
         `shouldBe` Right (serverEvent (Just "update") Nothing "x")
+
+    it "decodes an empty event type as no event type" $
+      map decode ["event:\ndata: x\n", "event\ndata: x\n", "event: a\nevent:\ndata: x\n"]
+        `shouldBe` replicate 3 (Right (dataEvent "x"))
 
     it "decodes event id" $
       decode "id: 42\ndata: x\n"

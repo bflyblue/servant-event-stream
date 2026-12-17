@@ -288,7 +288,8 @@ decodeServerEvent input =
               Just i -> (BS.take i line, stripOneSpace (BS.drop (i + 1) line))
               Nothing -> (line, "")
          in if
-              | name == "event" -> (Just val, eid, dataParts, comment, retry)
+              -- an empty type is the default type, as if there were no field
+              | name == "event" -> (if BS.null val then Nothing else Just val, eid, dataParts, comment, retry)
               | name == "data" -> (typ, eid, val : dataParts, comment, retry)
               | name == "id" ->
                   if C8S.elem '\0' val
