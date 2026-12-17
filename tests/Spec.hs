@@ -174,11 +174,15 @@ main = hspec $ do
 
     it "handles data that is only CR" $
       render (dataEvent "\r")
-        `shouldBe` "data: \n"
+        `shouldBe` "data: \ndata: \n"
 
-    it "strips CR characters from data" $
+    it "encodes CRLF in data as one line break" $
       render (serverEvent Nothing Nothing "hello\r\nworld")
         `shouldBe` "data: hello\ndata: world\n"
+
+    it "encodes a lone CR in data as a line break" $
+      render (dataEvent "one\rtwo\r\rthree")
+        `shouldBe` "data: one\ndata: two\ndata: \ndata: three\n"
 
     it "emits empty event type" $
       render (serverEvent (Just "") Nothing "x")

@@ -246,7 +246,11 @@ encodeServerEvent e =
 
   -- The added LF makes 'C8.lines' keep the empty line after a trailing LF, which
   -- the client needs to restore that LF.
-  safedata = C8.lines . (<> "\n") . C8.filter (/= '\r')
+  safedata = C8.lines . (<> "\n") . crToLF
+
+  -- A CR becomes an LF, and takes the LF of a CRLF with it.
+  crToLF = LBS.intercalate "\n" . zipWith ($) (id : repeat dropLF) . C8.split '\r'
+  dropLF s = fromMaybe s (LBS.stripPrefix "\n" s)
 
 -- ---------------------------------------------------------------------------
 -- Receiving events
