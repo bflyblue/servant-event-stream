@@ -7,12 +7,16 @@
 module Main (main) where
 
 import Data.Aeson (FromJSON, ToJSON)
+import qualified Data.ByteString as BS
 import qualified Data.ByteString.Lazy as LBS
 import qualified Data.ByteString.Lazy.Char8 as C8
+import Data.Functor.Identity (Identity (..))
 import Data.Proxy (Proxy (..))
 import GHC.Generics (Generic)
 import Servant.API.ContentTypes (mimeRender, mimeUnrender)
 import Servant.API.EventStream
+import Servant.API.Stream (framingUnrender)
+import Servant.Types.SourceT (SourceT (..), StepT (..), source)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
@@ -113,6 +117,23 @@ render = mimeRender (Proxy :: Proxy EventStream)
 
 decode :: LBS.ByteString -> Either String ServerEvent
 decode = mimeUnrender (Proxy :: Proxy EventStream)
+
+{- | Run a stream, received in the given chunks, through the client's parser.
+Gives the events, and the error if the stream ended in one.
+-}
+stream :: (FromServerEvent a) => [BS.ByteString] -> ([a], Maybe String)
+stream = runStream . source
+
+runStream :: (FromServerEvent a) => SourceT Identity BS.ByteString -> ([a], Maybe String)
+runStream chunks = runIdentity (unSourceT events (Identity . collect))
+ where
+  events = framingUnrender (Proxy :: Proxy ServerEventFraming) (mimeUnrender (Proxy :: Proxy EventStream)) chunks
+  collect step = case step of
+    Stop -> ([], Nothing)
+    Error err -> ([], Just err)
+    Skip s -> collect s
+    Effect (Identity s) -> collect s
+    Yield a s -> let (as, err) = collect s in (a : as, err)
 
 -- | UTF-8 Byte Order Mark (U+FEFF), encoded as 3 bytes: @EF BB BF@.
 bom :: LBS.ByteString
@@ -330,6 +351,42 @@ main = hspec $ do
     it "decodes empty input as empty event" $
       decode ""
         `shouldBe` Right (ServerEvent Nothing Nothing "" Nothing Nothing)
+
+  describe "event stream parsing" $ do
+    let events :: [BS.ByteString] -> ([ServerEvent], Maybe String)
+        events = stream
+
+    it "separates events at blank lines" $
+      events ["data: a\n\ndata: b\n\n"]
+        `shouldBe` ([dataEvent "a", dataEvent "b"], Nothing)
+
+    it "parses events split across chunks" $
+      events ["da", "ta: a\n", "\nda", "ta: b\n\n"]
+        `shouldBe` ([dataEvent "a", dataEvent "b"], Nothing)
+
+    it "accepts CRLF, CR and LF line endings" $
+      events ["data: a\r\n\r\ndata: b\r\rdata: c\n\n"]
+        `shouldBe` ([dataEvent "a", dataEvent "b", dataEvent "c"], Nothing)
+
+    it "ignores extra blank lines between events" $
+      events ["data: a\n\n\n\ndata: b\n\n"]
+        `shouldBe` ([dataEvent "a", dataEvent "b"], Nothing)
+
+    it "ignores blank lines before the first event" $
+      events ["\n\ndata: a\n\n"]
+        `shouldBe` ([dataEvent "a"], Nothing)
+
+    it "ignores blank lines after the last event" $
+      events ["data: a\n\n\n"]
+        `shouldBe` ([dataEvent "a"], Nothing)
+
+    it "ignores a blank line in its own chunk" $
+      events ["data: a\n\n", "\n", "\r\n", "data: b\n\n"]
+        `shouldBe` ([dataEvent "a", dataEvent "b"], Nothing)
+
+    it "ends the stream at an event that does not decode" $
+      (stream ["data: {\"celsius\":1}\n\ndata: x\n\ndata: {\"celsius\":2}\n\n"] :: ([Temperature], Maybe String))
+        `shouldSatisfy` \case ([Temperature 1], Just _) -> True; _ -> False
 
   describe "BOM handling" $ do
     it "strips UTF-8 BOM from input" $
